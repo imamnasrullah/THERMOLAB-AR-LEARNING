@@ -1,0 +1,22 @@
+/* Shared marker alignment guide — AR1, AR2 and breadboard. */
+.scan-guide { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; justify-content:center; align-items:center; pointer-events:none; overflow:hidden; container-type:size; color:#d9f8ff; }
+.scan-guide.hidden { display:none !important; }
+.scan-guide-frame { position:relative; box-sizing:border-box; flex:none; width:min(64vw, 56vh, 360px); width:min(72cqw, 62cqh, 360px); aspect-ratio:1; border:1px solid rgba(103,232,249,.42); border-radius:24px; box-shadow:0 0 0 200vmax rgba(2,6,23,.30); background:transparent; overflow:hidden; }
+.scan-guide-frame .corner { position:absolute; width:46px; height:46px; border:0 solid #67e8f9; filter:drop-shadow(0 0 5px rgba(34,211,238,.55)); }
+.scan-guide-frame .corner.tl { top:12px; left:12px; border-top-width:5px; border-left-width:5px; border-top-left-radius:13px; }
+.scan-guide-frame .corner.tr { top:12px; right:12px; border-top-width:5px; border-right-width:5px; border-top-right-radius:13px; }
+.scan-guide-frame .corner.bl { bottom:12px; left:12px; border-bottom-width:5px; border-left-width:5px; border-bottom-left-radius:13px; }
+.scan-guide-frame .corner.br { bottom:12px; right:12px; border-bottom-width:5px; border-right-width:5px; border-bottom-right-radius:13px; }
+.scan-guide-frame .scan-line { position:absolute; left:10%; right:10%; top:50%; height:2px; background:linear-gradient(90deg,transparent,#67e8f9,transparent); box-shadow:0 0 10px rgba(34,211,238,.55); animation:thermoScan 2.4s ease-in-out infinite alternate; }
+.scan-guide-text { box-sizing:border-box; margin-top:12px; max-width:88%; padding:7px 13px; border-radius:12px; background:rgba(7,17,31,.88); border:1px solid rgba(103,232,249,.4); color:#e0f2fe; font:600 12px/1.4 system-ui,sans-serif; text-align:center; }
+/* Once the marker is detected, remove the shading and moving line. */
+.scan-guide.found .scan-guide-frame { box-shadow:none; border-color:transparent; }
+.scan-guide.found .corner { border-color:#34d399; opacity:.65; filter:none; }
+.scan-guide.found .scan-line { display:none; }
+.scan-guide.found .scan-guide-text { color:#d1fae5; border-color:#34d399; }
+.scan-guide.locked .scan-guide-frame, .scan-guide.locked .scan-guide-text { visibility:hidden; }
+.viewport-card:fullscreen .scan-guide-frame { width:min(64cqw,64cqh,480px); }
+#bbScanGuide { z-index:15; }
+@keyframes thermoScan { from {top:20%;opacity:.65} to {top:80%;opacity:1} }
+@media (prefers-reduced-motion:reduce) { .scan-guide-frame .scan-line {animation:none;} }
+@media (max-width:480px) { .scan-guide-frame .corner {width:34px;height:34px;} .scan-guide-text {font-size:11px;} }

@@ -1,0 +1,27 @@
+THERMOLAB AR LEARNING — REVISI
+
+1. Ekstrak ZIP, buka folder TA Kurikulum di VS Code.
+2. Jalankan index.html dengan Live Server (localhost / 127.0.0.1). Untuk HP, gunakan hosting HTTPS, bukan IP LAN HTTP. Internet dibutuhkan untuk library CDN.
+3. Buka Simulasi Breadboard: inspector 3D menjadi tampilan utama, latihan 2D lama masih tersedia di panel tambahan.
+4. Cetak thermolab-marker.png atau tampilkan di perangkat lain dengan seluruh bingkai hitam dan margin putih terlihat. Gunakan marker BARU ini untuk semua halaman AR; marker lama tidak disarankan.
+5. Klik AR Barcode, izinkan kamera, arahkan kamera ke marker. Rangkaian seharusnya muncul mengikuti marker; hilang saat marker tidak terdeteksi.
+6. Klik Matikan AR untuk kembali ke 3D.
+
+Model merupakan visualisasi edukasi, bukan simulasi kelistrikan fisik. Pengujian kamera langsung harus dilakukan di perangkat pengguna.
+
+REVISI HD - AR 3D Sistem Pengendalian
+- ESP32 dan relay berada pada breadboard 30 kolom di luar ruang uji.
+- Bench PSU dua kanal dengan contoh setpoint 12 V dan 5 V, bukan pembacaan alat nyata.
+- Model edukasi dibuat berdasarkan foto referensi; dimensi, posisi pin dan kabel hanya ilustrasi, bukan skema pemasangan.
+- Marker ThermoLab tidak diganti dari paket revisi sebelumnya.
+- Jika model tampak kecil, gunakan zoom (+) atau sembunyikan label; klik bagian untuk inspeksi.
+- Jika cache browser menyimpan versi lama, tekan Ctrl+F5.
+- Sintaks JavaScript diperiksa; uji visual WebGL serta kamera fisik diperlukan pada perangkat pengguna.
+
+REVISI PEMINDAIAN SEMUA HALAMAN
+- Bingkai scan tersedia pada AR Materi 1, AR Materi 2 dan Simulasi Breadboard.
+- Gunakan marker PNG yang sama, tampilkan seluruh tepi hitam dan margin putih. Bingkai adalah panduan visual, bukan pembatas algoritma deteksi.
+- Setelah marker terdeteksi, bingkai hijau sebentar lalu disembunyikan agar objek tidak tertutup.
+- Mode Full pada AR1/AR2 mempertahankan toolbar; Esc atau Keluar Full untuk kembali.
+- Breadboard menggunakan penghalusan posisi/rotasi dan toleransi kehilangan marker singkat (150 ms).
+- Jangan pindahkan atau hapus scan-guide.css. Uji kamera dan kinerja aktual pada perangkat pengguna.

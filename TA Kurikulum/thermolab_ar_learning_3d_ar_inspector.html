@@ -1,0 +1,1972 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full bg-slate-950 text-slate-100">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ThermoLab AR Learning — 3D & AR Electronic Inspector</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- AR.js (marker tracking untuk Mode AR Barcode) -->
+    <script src="https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/three.js/build/ar-threex.js"></script>
+    <!-- GSAP for Smooth Animations -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <link rel="stylesheet" href="scan-guide.css?v=1">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+        
+        #canvas-container { overflow: hidden; }
+        .ar-hint-pulse { animation: arPulse 1.6s ease-in-out infinite; }
+        @keyframes arPulse { 0%,100% { opacity: 1 } 50% { opacity: .55 } }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            overflow: hidden;
+        }
+        .font-orbitron {
+            font-family: 'Orbitron', sans-serif;
+        }
+        
+        /* Glassmorphism Effect */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.55);
+        }
+
+        .glass-btn {
+            background: rgba(30, 41, 59, 0.8);
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .glass-btn:hover {
+            background: rgba(14, 165, 233, 0.35);
+            border-color: rgba(56, 189, 248, 0.7);
+            box-shadow: 0 0 18px rgba(14, 165, 233, 0.4);
+            transform: translateY(-2px);
+        }
+        .glass-btn:active {
+            transform: translateY(0);
+        }
+
+        /* AR Camera Video Stream */
+        #ar-video-feed {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            z-index: 0;
+            display: none;
+        }
+
+        @media(max-width:767px) {
+            #ar-instructions {top: 7.5rem; max-width:calc(100% - 4.5rem); left:auto; right:.5rem; transform:none; border-radius:1rem;}
+            #info-card {max-height:40vh; overflow:auto;}
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.6);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.5);
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="h-full w-full select-none bg-slate-950">
+
+    <!-- AR Camera Video Stream Background -->
+    <video id="ar-video-feed" autoplay playsinline muted></video>
+
+    <!-- 3D Canvas Container -->
+    <div id="canvas-container" class="absolute inset-0 z-10 w-full h-full cursor-grab active:cursor-grabbing"></div>
+
+    <!-- UI Overlay Header -->
+    <header class="absolute top-0 left-0 right-0 z-20 p-3 sm:p-4 flex justify-between items-center pointer-events-none">
+        <div class="pointer-events-auto flex items-center gap-3 glass-panel px-4 py-2.5 rounded-2xl">
+            <div class="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-400">
+                <i class="fa-solid fa-temperature-half text-xl animate-pulse"></i>
+            </div>
+            <div>
+                <h1 class="font-orbitron text-base sm:text-lg font-bold tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-300 to-emerald-400">
+                    THERMOLAB AR LEARNING
+                </h1>
+                <p class="text-[11px] sm:text-xs text-slate-400 flex items-center gap-1.5 font-medium">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-ping"></span>
+                    Sistem Kendali Suhu 3D, AI Voice & AR
+                </p>
+            </div>
+        </div>
+
+        <div class="pointer-events-auto flex items-center gap-2">
+            <!-- Audio Sound FX & Voice Toggle Button -->
+            <button id="btn-audio" onclick="toggleAudioMute()" class="glass-btn px-3.5 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 text-cyan-300" title="Toggle Audio & Suara AI">
+                <i id="audio-icon" class="fa-solid fa-volume-high text-base sm:text-lg"></i>
+                <span class="hidden sm:inline">Suara AI</span>
+            </button>
+
+            <!-- AR Mode Button -->
+            <button id="btn-ar" onclick="toggleARMode()" class="glass-btn px-3.5 sm:px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 text-emerald-300 border-emerald-500/40">
+                <i class="fa-solid fa-vr-cardboard text-base sm:text-lg"></i>
+                <span id="ar-btn-text">AR Barcode</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- UI Left Control Toolbar -->
+    <div class="absolute top-24 left-3 sm:left-4 z-20 flex flex-col gap-2.5 pointer-events-auto">
+        <button onclick="toggleExplode()" id="btn-explode" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-slate-200 hover:text-cyan-400 group relative">
+            <i class="fa-solid fa-boxes-packing text-lg group-hover:scale-110 transition-transform"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-cyan-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-cyan-500/30 pointer-events-none">Bongkar Pasang (Explode)</span>
+        </button>
+        
+        <button onclick="toggleFanSimulation()" id="btn-fan" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-slate-200 hover:text-emerald-400 group relative">
+            <i class="fa-solid fa-fan text-lg group-hover:rotate-180 transition-transform duration-500"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-emerald-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-emerald-500/30 pointer-events-none">Simulasi Kipas & PWM</span>
+        </button>
+
+        <button onclick="toggleWiring()" id="btn-wiring" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-cyan-400 border-cyan-400 group relative">
+            <i class="fa-solid fa-diagram-project text-lg group-hover:scale-110 transition-transform"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-cyan-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-cyan-500/30 pointer-events-none">Tampilkan / Sembunyikan Kabel</span>
+        </button>
+
+        <button onclick="toggleCurrentFlow()" id="btn-flow" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-slate-200 hover:text-amber-300 group relative">
+            <i class="fa-solid fa-bolt text-lg group-hover:scale-110 transition-transform"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-amber-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-amber-500/30 pointer-events-none">Aliran Arus Listrik</span>
+        </button>
+
+        <button onclick="openMarkerModal()" id="btn-marker" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-slate-200 hover:text-emerald-300 group relative">
+            <i class="fa-solid fa-barcode text-lg group-hover:scale-110 transition-transform"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-emerald-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-emerald-500/30 pointer-events-none">Barcode Marker AR</span>
+        </button>
+
+        <button onclick="resetCamera()" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-slate-200 hover:text-cyan-400 group relative">
+            <i class="fa-solid fa-rotate-left text-lg group-hover:scale-110 transition-transform"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-cyan-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-cyan-500/30 pointer-events-none">Reset Kamera</span>
+        </button>
+
+        <button onclick="toggleAutoRotate()" id="btn-rotate" class="glass-btn w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center text-slate-200 hover:text-cyan-400 group relative">
+            <i class="fa-solid fa-arrows-spin text-lg group-hover:scale-110 transition-transform"></i>
+            <span class="absolute left-14 bg-slate-900/95 text-cyan-300 text-xs px-2.5 py-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap border border-cyan-500/30 pointer-events-none">Auto Rotate</span>
+        </button>
+    </div>
+
+    <!-- Quick Component Selection Panel (Right Side - Desktop & Tablet) -->
+    <div class="absolute top-24 right-4 z-20 w-64 max-h-[calc(100vh-220px)] glass-panel rounded-2xl p-3 overflow-y-auto hidden md:block">
+        <h3 class="text-xs font-orbitron font-bold text-slate-300 uppercase tracking-wider mb-2.5 px-2 flex justify-between items-center border-b border-slate-700/60 pb-2">
+            <span>7 Komponen Sistem</span>
+            <i class="fa-solid fa-microchip text-cyan-400"></i>
+        </h3>
+        <div class="flex flex-col gap-1.5" id="component-list-buttons">
+            <!-- Dynamic Buttons Generated via JS -->
+        </div>
+    </div>
+
+    <!-- Mobile Horizontal Component Selector Bar -->
+    <div class="md:hidden absolute top-20 left-16 right-3 z-20 flex gap-1.5 overflow-x-auto pb-1 no-scrollbar" id="mobile-component-pills">
+        <!-- Dynamic Mobile Pills Generated via JS -->
+    </div>
+
+    <!-- Bottom Info Panel / Inspector Card -->
+    <div id="info-card" class="absolute bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-2xl glass-panel rounded-2xl p-4 sm:p-5 border border-cyan-500/40 transition-all duration-300 shadow-2xl">
+        <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div id="info-icon" class="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-400 text-xl sm:text-2xl flex-shrink-0 shadow-inner">
+                    <i class="fa-solid fa-microchip"></i>
+                </div>
+                <div>
+                    <span id="info-tag" class="text-[10px] font-orbitron uppercase tracking-widest px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">MIKROKONTROLER UTAMA</span>
+                    <h2 id="info-title" class="text-base sm:text-lg font-orbitron font-bold text-white leading-snug mt-0.5">ESP32 WROOM-32 DevKit</h2>
+                </div>
+            </div>
+            <div class="flex items-center gap-1.5 sm:gap-2">
+                <!-- Button Read Aloud Gemini AI Voice -->
+                <button id="btn-speak-voice" onclick="speakCurrentComponentText()" title="Dengarkan penjelasan AI / tekan X untuk menghentikan" class="glass-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-cyan-300 flex items-center gap-1.5 hover:border-cyan-400">
+                    <i id="speak-icon" class="fa-solid fa-sparkles text-sm text-cyan-400"></i>
+                    <span id="speak-text" class="hidden sm:inline">Dengarkan AI</span>
+                </button>
+                <button onclick="closeInfoCard()" aria-label="Tutup panel info" class="text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800/60 transition-colors" title="Tutup panel info">
+                    <i class="fa-solid fa-xmark text-base sm:text-lg"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Description Text Body -->
+        <p id="info-desc" class="text-slate-300 text-xs sm:text-[13px] mt-2.5 leading-relaxed">
+            Mikrokontroler dual-core 32-bit dengan WiFi dan Bluetooth terintegrasi. Membaca data suhu digital dari sensor DS18B20 melalui protokol 1-Wire dan mengirimkan sinyal PWM untuk mengatur kecepatan kipas melalui MOSFET IRLZ44N.
+        </p>
+
+        <!-- Specifications Grid -->
+        <div id="info-specs" class="grid grid-cols-3 gap-2 mt-3">
+            <!-- Dynamic Specs -->
+        </div>
+
+        <!-- Wiring & Safety Tip -->
+        <div class="mt-3 pt-2 border-t border-slate-800/80 flex items-start gap-2 text-[11px] text-amber-300/95 bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
+            <i class="fa-solid fa-bolt text-amber-400 mt-0.5 text-xs"></i>
+            <span id="info-tips">Pastikan pin GND dari ESP32 terhubung bersama (Common Ground) dengan jalur negatif (-V) Power Supply 12V agar sinyal PWM ke Gate MOSFET terbaca akurat.</span>
+        </div>
+    </div>
+
+    <!-- Tombol buka kembali panel info -->
+    <button id="info-reopen" onclick="showInfoCard()" class="hidden glass-btn absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-4 py-2.5 rounded-full text-xs font-semibold text-cyan-300 items-center gap-2">
+        <i class="fa-solid fa-circle-info"></i> Info Komponen
+    </button>
+
+    <!-- Shared scan guide: UI only; AR.js still analyzes the camera image. -->
+    <div id="bbScanGuide" class="scan-guide hidden" aria-hidden="true">
+        <div class="scan-guide-frame"><span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span><span class="scan-line"></span></div>
+        <div class="scan-guide-text">Masukkan seluruh marker ke dalam bingkai. Jangan potong border hitam.</div>
+    </div>
+
+    <!-- AR Instructions Overlay (Mode AR Barcode) -->
+    <div id="ar-instructions" class="hidden absolute top-36 md:top-20 left-1/2 -translate-x-1/2 z-30 w-[94%] sm:w-auto max-w-xl bg-slate-900/90 border border-emerald-500/50 text-emerald-300 pl-4 pr-2 py-2 rounded-full text-xs sm:text-sm font-medium shadow-lg backdrop-blur-md flex items-center gap-2.5">
+        <i id="ar-status-icon" class="fa-solid fa-barcode text-base ar-hint-pulse"></i>
+        <span id="ar-status-text" class="flex-1">Mode AR aktif — arahkan kamera ke marker ThermoLab.</span>
+        <button onclick="openMarkerModal()" class="glass-btn px-3 py-1.5 rounded-full text-[11px] font-semibold text-emerald-300 whitespace-nowrap">Lihat Barcode</button>
+    </div>
+
+    <!-- Custom Toast Notification (No alert() used) -->
+    <div id="toast-box" class="hidden fixed bottom-28 left-1/2 -translate-x-1/2 z-50 bg-rose-950/90 border border-rose-500/60 text-rose-200 px-4 py-2.5 rounded-xl text-xs font-medium shadow-xl backdrop-blur-md flex items-center gap-2">
+        <i class="fa-solid fa-circle-exclamation text-rose-400"></i>
+        <span id="toast-message">Pesan notifikasi</span>
+    </div>
+
+    <!-- Modal Barcode Marker -->
+    <div id="marker-modal" class="hidden fixed inset-0 z-[60] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this)closeMarkerModal()">
+        <div class="glass-panel rounded-2xl p-4 sm:p-5 w-full max-w-sm relative">
+            <button onclick="closeMarkerModal()" aria-label="Tutup" class="absolute top-3 right-3 text-slate-400 hover:text-white p-1.5 rounded-lg hover:bg-slate-800/60 transition-colors">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="font-orbitron text-sm font-bold text-emerald-300 flex items-center gap-2 pr-8"><i class="fa-solid fa-barcode"></i> BARCODE MARKER AR</h3>
+            <p class="text-xs text-slate-300 mt-2 leading-relaxed">Cetak marker ThermoLab ini (atau tampilkan di layar lain), lalu aktifkan <b>Mode AR</b> dan arahkan kamera ke barcode. Rangkaian ThermoLab akan muncul di atasnya dengan arus yang mengalir.</p>
+            <canvas id="marker-canvas" class="w-full aspect-square rounded-xl bg-white mt-3"></canvas>
+            <div class="flex gap-2 mt-3">
+                <a id="marker-download" download="thermolab-marker.png" href="#" class="glass-btn flex-1 text-center px-3 py-2 rounded-xl text-xs font-semibold text-cyan-300"><i class="fa-solid fa-download mr-1.5"></i>Unduh PNG</a>
+                <button onclick="closeMarkerModal(); if(!isARActive) toggleARMode();" class="glass-btn flex-1 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-300"><i class="fa-solid fa-vr-cardboard mr-1.5"></i>Mulai AR</button>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-2">Tips: cetak minimal 8×8 cm, tanpa pantulan cahaya, dan jaga seluruh bingkai hitam tetap terlihat kamera.</p>
+        </div>
+    </div>
+
+    <script>
+        // ====================================================================
+        // GEMINI AI NEURAL TTS & WEB AUDIO SYNTHESIZER (NO OVERLAP)
+        // ====================================================================
+        let audioCtx = null;
+        let isAudioMuted = false;
+        
+        // Fan Synth Nodes
+        let fanOsc = null;
+        let fanNoiseNode = null;
+        let fanGainNode = null;
+        let fanFilterNode = null;
+
+        let currentSpeakingText = "";
+        let currentAudioSource = null;
+        let isAISpeaking = false;
+        let speechRequestToken = 0; // Prevents stale async audio from playing when user clicks another component
+
+        function showToast(msg) {
+            const box = document.getElementById('toast-box');
+            const msgEl = document.getElementById('toast-message');
+            if (!box || !msgEl) return;
+            msgEl.innerText = msg;
+            box.classList.remove('hidden');
+            setTimeout(() => box.classList.add('hidden'), 4000);
+        }
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function base64ToArrayBuffer(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        function pcmToWav(pcm16Data, sampleRate = 24000) {
+            const numChannels = 1;
+            const bytesPerSample = 2;
+            const blockAlign = numChannels * bytesPerSample;
+            const byteRate = sampleRate * blockAlign;
+            const dataSize = pcm16Data.length * bytesPerSample;
+            const buffer = new ArrayBuffer(44 + dataSize);
+            const view = new DataView(buffer);
+
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + dataSize, true);
+            writeString(view, 8, 'WAVE');
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, byteRate, true);
+            view.setUint16(32, blockAlign, true);
+            view.setUint16(34, bytesPerSample * 8, true);
+            writeString(view, 36, 'data');
+            view.setUint32(40, dataSize, true);
+
+            let offset = 44;
+            for (let i = 0; i < pcm16Data.length; i++, offset += 2) {
+                view.setInt16(offset, pcm16Data[i], true);
+            }
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+        // Gemini AI Neural Text-to-Speech Generation
+        async function speakText(text) {
+            if (isAudioMuted || !text) return;
+
+            stopSpeech();
+            const myToken = ++speechRequestToken;
+            currentSpeakingText = text;
+            updateSpeechButtonState('loading');
+            initAudio();
+
+            try {
+                const prompt = `Bacakan penjelasan komponen elektronika ini dengan suara jernih, ramah, dan natural seperti instruktur laboratorium: ${text}`;
+                const apiKey = "";
+                if (!apiKey) { fallbackWebSpeech(text, myToken); return; } 
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+
+                const payload = {
+                    contents: [{ parts: [{ text: prompt }] }],
+                    generationConfig: {
+                        responseModalities: ["AUDIO"],
+                        speechConfig: {
+                            voiceConfig: {
+                                prebuiltVoiceConfig: { voiceName: "Sulafat" }
+                            }
+                        }
+                    }
+                };
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                // If user clicked another component while waiting, discard this response
+                if (myToken !== speechRequestToken) return;
+
+                const result = await response.json();
+                const part = result?.candidates?.[0]?.content?.parts?.[0];
+                const audioData = part?.inlineData?.data;
+                const mimeType = part?.inlineData?.mimeType;
+
+                if (audioData && mimeType && mimeType.startsWith("audio/")) {
+                    const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                    const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000;
+                    
+                    const pcmBuffer = base64ToArrayBuffer(audioData);
+                    const pcm16 = new Int16Array(pcmBuffer);
+                    const wavBlob = pcmToWav(pcm16, sampleRate);
+                    const audioUrl = URL.createObjectURL(wavBlob);
+
+                    if (myToken !== speechRequestToken) return;
+
+                    const audio = new Audio(audioUrl);
+                    currentAudioSource = audio;
+                    isAISpeaking = true;
+
+                    audio.onplay = () => updateSpeechButtonState('playing');
+                    audio.onended = () => {
+                        isAISpeaking = false;
+                        updateSpeechButtonState('stopped');
+                    };
+                    audio.onerror = () => {
+                        isAISpeaking = false;
+                        updateSpeechButtonState('stopped');
+                    };
+
+                    await audio.play();
+                } else {
+                    fallbackWebSpeech(text, myToken);
+                }
+            } catch (err) {
+                if (myToken === speechRequestToken) {
+                    fallbackWebSpeech(text, myToken);
+                }
+            }
+        }
+
+        function fallbackWebSpeech(text, token) {
+            if (token !== speechRequestToken) return;
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'id-ID';
+                utterance.rate = 0.96;
+                utterance.onstart = () => updateSpeechButtonState('playing');
+                utterance.onend = () => updateSpeechButtonState('stopped');
+                utterance.onerror = () => updateSpeechButtonState('stopped');
+                window.speechSynthesis.speak(utterance);
+            } else {
+                updateSpeechButtonState('stopped');
+            }
+        }
+
+        function stopSpeech() {
+            speechRequestToken++;
+            if (currentAudioSource) {
+                currentAudioSource.pause();
+                currentAudioSource.currentTime = 0;
+                currentAudioSource = null;
+            }
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            isAISpeaking = false;
+            updateSpeechButtonState('stopped');
+        }
+
+        let speechUiState = 'stopped';
+
+        function speakCurrentComponentText() {
+            // Saat memuat ATAU memutar suara, tombol (berikon X) selalu menghentikan suara.
+            if (speechUiState !== 'stopped' || isAISpeaking || (window.speechSynthesis && window.speechSynthesis.speaking)) {
+                stopSpeech();
+            } else if (currentSpeakingText) {
+                speakText(currentSpeakingText);
+            }
+        }
+
+        function updateSpeechButtonState(state) {
+            speechUiState = state === 'loading' || state === 'playing' ? state : 'stopped';
+            const icon = document.getElementById('speak-icon');
+            const btnText = document.getElementById('speak-text');
+            const btn = document.getElementById('btn-speak-voice');
+            if (!icon || !btnText) return;
+
+            if (state === 'loading') {
+                icon.className = "fa-solid fa-xmark text-sm text-rose-400";
+                btnText.innerText = "Batalkan";
+            } else if (state === 'playing') {
+                icon.className = "fa-solid fa-xmark text-sm text-rose-400 animate-pulse";
+                btnText.innerText = "Hentikan";
+            } else {
+                icon.className = "fa-solid fa-sparkles text-sm text-cyan-400";
+                btnText.innerText = "Dengarkan AI";
+            }
+            if (btn) {
+                btn.classList.toggle('border-rose-500/60', speechUiState !== 'stopped');
+                btn.classList.toggle('text-rose-300', speechUiState !== 'stopped');
+                btn.classList.toggle('text-cyan-300', speechUiState === 'stopped');
+            }
+        }
+
+        function playBeepSound() {
+            if (isAudioMuted) return;
+            initAudio();
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(580, audioCtx.currentTime); 
+                osc.frequency.exponentialRampToValueAtTime(1120, audioCtx.currentTime + 0.07);
+                gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.08);
+            } catch(e) {}
+        }
+
+        function playWhooshSound() {
+            if (isAudioMuted) return;
+            initAudio();
+            try {
+                const duration = 0.28;
+                const bufferSize = audioCtx.sampleRate * duration;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                const noiseSource = audioCtx.createBufferSource();
+                noiseSource.buffer = buffer;
+
+                const filter = audioCtx.createBiquadFilter();
+                filter.type = 'bandpass';
+                filter.frequency.setValueAtTime(320, audioCtx.currentTime);
+                filter.frequency.exponentialRampToValueAtTime(1100, audioCtx.currentTime + 0.14);
+                filter.frequency.exponentialRampToValueAtTime(260, audioCtx.currentTime + duration);
+                filter.Q.value = 3.0;
+
+                const gain = audioCtx.createGain();
+                gain.gain.setValueAtTime(0.07, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+
+                noiseSource.connect(filter);
+                filter.connect(gain);
+                gain.connect(audioCtx.destination);
+                noiseSource.start();
+            } catch(e) {}
+        }
+
+        function startFanSound() {
+            if (isAudioMuted) return;
+            initAudio();
+            if (fanOsc) return;
+            try {
+                const now = audioCtx.currentTime;
+                fanOsc = audioCtx.createOscillator();
+                fanOsc.type = 'sine';
+                fanOsc.frequency.setValueAtTime(110, now);
+                fanOsc.frequency.exponentialRampToValueAtTime(280, now + 0.9);
+
+                const bufferSize = audioCtx.sampleRate * 2;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                fanNoiseNode = audioCtx.createBufferSource();
+                fanNoiseNode.buffer = buffer;
+                fanNoiseNode.loop = true;
+
+                fanFilterNode = audioCtx.createBiquadFilter();
+                fanFilterNode.type = 'bandpass';
+                fanFilterNode.frequency.setValueAtTime(450, now);
+                fanFilterNode.frequency.exponentialRampToValueAtTime(1150, now + 0.9);
+                fanFilterNode.Q.value = 1.5;
+
+                fanGainNode = audioCtx.createGain();
+                fanGainNode.gain.setValueAtTime(0.0001, now);
+                fanGainNode.gain.linearRampToValueAtTime(0.045, now + 0.4);
+
+                fanOsc.connect(fanFilterNode);
+                fanNoiseNode.connect(fanFilterNode);
+                fanFilterNode.connect(fanGainNode);
+                fanGainNode.connect(audioCtx.destination);
+
+                fanOsc.start();
+                fanNoiseNode.start();
+            } catch(e) {}
+        }
+
+        function stopFanSound() {
+            if (fanOsc && fanGainNode) {
+                try {
+                    const now = audioCtx.currentTime;
+                    fanGainNode.gain.linearRampToValueAtTime(0.0001, now + 0.35);
+                    setTimeout(() => {
+                        if (fanOsc) {
+                            fanOsc.stop();
+                            fanNoiseNode.stop();
+                            fanOsc.disconnect();
+                            fanNoiseNode.disconnect();
+                            fanFilterNode.disconnect();
+                            fanGainNode.disconnect();
+                            fanOsc = null;
+                            fanNoiseNode = null;
+                            fanFilterNode = null;
+                            fanGainNode = null;
+                        }
+                    }, 400);
+                } catch(e) { fanOsc = null; }
+            }
+        }
+
+        function toggleAudioMute() {
+            isAudioMuted = !isAudioMuted;
+            const btnIcon = document.getElementById('audio-icon');
+            const btn = document.getElementById('btn-audio');
+            if (isAudioMuted) {
+                btnIcon.className = "fa-solid fa-volume-xmark text-base sm:text-lg text-rose-400";
+                btn.classList.add('border-rose-500/40');
+                if (fanOsc) stopFanSound();
+                stopSpeech();
+            } else {
+                btnIcon.className = "fa-solid fa-volume-high text-base sm:text-lg text-cyan-300";
+                btn.classList.remove('border-rose-500/40');
+                playBeepSound();
+            }
+        }
+
+        // ====================================================================
+        // 7 THERMOLAB COMPONENTS DATASET (MATCHING UPLOADED IMAGES)
+        // ====================================================================
+        const COMPONENTS_DATA = [
+            {
+                id: 'esp32',
+                name: 'ESP32 WROOM-32 DevKit',
+                tag: 'MIKROKONTROLER UTAMA',
+                icon: 'fa-microchip',
+                desc: 'Mikrokontroler dual-core 32-bit dengan modul WiFi & Bluetooth ESP-WROOM-32, chip USB-to-UART CP2102, tombol EN & BOOT, serta regulator tegangan AMS1117 3.3V. Mengolah data suhu dan mengatur kecepatan kipas via sinyal PWM.',
+                speechText: 'Ini adalah ESP32 WROOM-32 DevKit, otak mikrokontroler sistem ThermoLab yang membaca sensor suhu DS18B20 dan menghasilkan sinyal PWM untuk mengendalikan kipas pendingin.',
+                specs: [
+                    { label: 'Chipset', val: 'ESP-WROOM-32 Dual Core' },
+                    { label: 'Tegangan Logika', val: '3.3V (Input VIN 5V)' },
+                    { label: 'Pin Aktif', val: 'GPIO4 (Data) & GPIO18 (PWM)' }
+                ],
+                tips: 'Hubungkan pin GND ESP32 ke jalur negatif (-V) Power Supply 12V agar referensi tegangan sinyal PWM ke MOSFET tetap stabil.'
+            },
+            {
+                id: 'breadboard',
+                name: 'Breadboard MB-102 (830 Titik)',
+                tag: 'PAPAN PROTOTYPING',
+                icon: 'fa-grip',
+                desc: 'Papan sirkuit tanpa solder dengan 830 lubang koneksi, dilengkapi jalur rel daya merah (+) dan biru (-) di kedua sisi serta parit tengah pemisah IC. Menjadi tempat pemasangan resistor pull-up dan distribusi jalur sinyal.',
+                speechText: 'Ini adalah Breadboard MB-102 dengan 830 titik koneksi. Digunakan untuk merakit rangkaian sensor suhu dan resistor pull-up secara rapi tanpa perlu menyolder.',
+                specs: [
+                    { label: 'Jumlah Titik', val: '830 Tie-Points' },
+                    { label: 'Power Rails', val: 'Merah (+) & Biru (-)' },
+                    { label: 'Pitch Lubang', val: '2.54 mm Standar DIP' }
+                ],
+                tips: 'Perhatikan bahwa rel daya merah dan biru pada breadboard ukuran penuh sering terputus di bagian tengah (kolom 30), sehingga perlu jumper penyambung jika digunakan penuh.'
+            },
+            {
+                id: 'psu',
+                name: 'Power Supply Switching 12V 30A',
+                tag: 'CATU DAYA UTAMA',
+                icon: 'fa-plug-circle-bolt',
+                desc: 'Adaptor daya switching industri yang mengubah tegangan listrik AC 220V menjadi tegangan DC 12V stabil berarus tinggi hingga 30 Ampere. Dilengkapi terminal sekrup (+V, -V, Ground, 220V), trimmer ADJUST tegangan, dan ventilasi pendingin.',
+                speechText: 'Ini adalah Power Supply Switching 12 Volt 30 Ampere yang mengubah listrik AC 220 Volt menjadi daya DC 12 Volt berarus besar untuk menyuplai kipas pendingin.',
+                specs: [
+                    { label: 'Output DC', val: '12V DC Maks 30A (360W)' },
+                    { label: 'Input AC', val: '110V / 220V AC' },
+                    { label: 'Terminal', val: '+V, -V, Ground, L, N' }
+                ],
+                tips: 'Jangan menyentuh terminal 220V saat kabel listrik terpasang. Gunakan obeng kecil pada potensiometer ADJ untuk kalibrasi tegangan tepat di 12.0V.'
+            },
+            {
+                id: 'fan',
+                name: 'WFX DC Brushless Fan 5x5 12V',
+                tag: 'AKTUATOR PENDINGIN',
+                icon: 'fa-fan',
+                desc: 'Kipas pendingin DC Brushless ukuran 50x50x12 mm (5x5 cm) tegangan kerja 12V DC dengan 9 bilah kipas aerodinamis. Berfungsi membuang panas secara aktif sesuai siklus kerja (duty cycle) PWM dari mikrokontroler.',
+                speechText: 'Ini adalah Kipas Pendingin DC Brushless WFX ukuran 5 kali 5 sentimeter tegangan 12 Volt. Kecepatan putarannya diatur otomatis berdasarkan pembacaan suhu.',
+                specs: [
+                    { label: 'Dimensi', val: '50 x 50 x 12 mm (5012)' },
+                    { label: 'Tegangan', val: '12V DC Brushless' },
+                    { label: 'Kabel', val: 'Merah (+12V) & Hitam (Drain)' }
+                ],
+                tips: 'Kabel merah kipas dihubungkan langsung ke +12V Power Supply, sedangkan kabel hitam dihubungkan ke kaki Drain (Pin 2) MOSFET untuk kendali sisi rendah.'
+            },
+            {
+                id: 'ds18b20',
+                name: 'Sensor Suhu Digital DS18B20',
+                tag: 'SENSOR TEMPERATUR',
+                icon: 'fa-temperature-three-quarters',
+                desc: 'Sensor suhu digital presisi tinggi berbasis protokol komunikasi 1-Wire (Dallas Semiconductor). Tersedia dalam kemasan TO-92 maupun probe tabung stainless tahan air dengan tiga jalur koneksi: GND (Hitam), DQ Data (Kuning), dan VDD (Merah).',
+                speechText: 'Ini adalah Sensor Suhu Digital DS18B20. Sensor ini mengukur temperatur secara presisi dan mengirimkan data digital melalui satu kabel data DQ ke ESP32.',
+                specs: [
+                    { label: 'Rentang Suhu', val: '-55°C hingga +125°C' },
+                    { label: 'Protokol', val: '1-Wire Digital Bus' },
+                    { label: 'Pinout', val: '1: GND, 2: DQ, 3: VDD' }
+                ],
+                tips: 'Sensor DS18B20 wajib menggunakan resistor pull-up 4.7k Ohm antara pin DQ (Data) dan VDD (3.3V) agar komunikasi data 1-Wire tidak gagal terbaca.'
+            },
+            {
+                id: 'resistor',
+                name: 'Resistor 4.7k Ohm (Pull-Up)',
+                tag: 'KOMPONEN PASIF',
+                icon: 'fa-wave-square',
+                desc: 'Resistor karbon 4.7 kilo-Ohm toleransi 5% dengan kode gelang warna Kuning (4), Ungu (7), Merah (x100), dan Emas (±5%). Berfungsi menjaga jalur data DQ sensor DS18B20 tetap berada pada kondisi logika HIGH (3.3V) saat idle.',
+                speechText: 'Ini adalah Resistor 4 koma 7 kilo Ohm dengan kode warna Kuning, Ungu, Merah, Emas. Berfungsi sebagai resistor pull-up pada jalur data sensor suhu DS18B20.',
+                specs: [
+                    { label: 'Nilai Hambatan', val: '4.7 kΩ (4.700 Ohm)' },
+                    { label: 'Kode Warna', val: 'Kuning-Ungu-Merah-Emas' },
+                    { label: 'Toleransi', val: '±5% (Carbon Film)' }
+                ],
+                tips: 'Pasang resistor ini menjembatani pin 3.3V dan pin Data (GPIO4) pada breadboard tepat di dekat kaki sensor DS18B20.'
+            },
+            {
+                id: 'mosfet',
+                name: 'MOSFET IRLZ44N (TO-220)',
+                tag: 'DRIVER DAYA PWM',
+                icon: 'fa-bolt',
+                desc: 'Transistor N-Channel Logic-Level Power MOSFET kemasan TO-220 yang dapat dipicu penuh oleh tegangan logika rendah 3.3V dari ESP32. Memiliki susunan kaki Pin 1 Gate (G), Pin 2 Drain (D), dan Pin 3 Source (S) untuk mensaklarkan beban kipas 12V.',
+                speechText: 'Ini adalah MOSFET IRLZ44N kemasan TO-220. Komponen ini bertindak sebagai saklar elektronik kecepatan tinggi agar sinyal 3 koma 3 Volt dari ESP32 mampu mengendalikan kipas 12 Volt.',
+                specs: [
+                    { label: 'Tipe', val: 'N-Channel Logic-Level' },
+                    { label: 'Susunan Pin', val: '1: Gate, 2: Drain, 3: Source' },
+                    { label: 'Kapasitas', val: '55V / 47A (Rds(on) Rendah)' }
+                ],
+                tips: 'Hubungkan Pin 1 (Gate) ke GPIO PWM ESP32, Pin 2 (Drain) ke kabel negatif kipas 12V, dan Pin 3 (Source) ke jalur Ground bersama.'
+            }
+        ];
+
+        // ====================================================================
+        // THREE.JS SCENE & ULTRA-DETAILED 3D GEOMETRY BUILDER
+        // ====================================================================
+        let scene, camera, renderer, controls;
+        let systemGroup, wiringGroup;
+        const interactiveMeshes = [];
+        const componentGroups = {};
+        let fanBladesGroup = null;
+        let espLedMaterial = null;
+        let pwmSignalPulses = [];
+
+        let isExploded = false;
+        let autoRotate = false;
+        let isFanSimulating = true;
+        let isWiringVisible = true;
+        let isARActive = false;
+        let mediaStream = null;
+        let mainLightRef = null;
+        let flowGroup = null;
+        const flowItems = [];
+        let isCurrentOn = false;
+        // AR (barcode marker)
+        let arSource = null, arContext = null, markerRoot = null, markerControls = null;
+        let arMarkerVisible = false, pattBlobUrl = null, arStarting = false;
+        let arVisualRoot = null, arLastSeen = -Infinity, bbScanTimer = null;
+        const arPosePosition = new THREE.Vector3(), arPoseRotation = new THREE.Quaternion(), arPoseScale = new THREE.Vector3();
+        let arCamera = null;
+        let arSession = 0;
+        const AR_SCALE = 0.075;
+        const FLOW_SPEED = 4.2; // satuan 3D per detik
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initScene();
+            buildThermoLab3DSystem();
+            createComponentListUI();
+            setupInteractions();
+            animate(performance.now());
+
+            // Select ESP32 initially without auto-playing speech on first page load so user isn't startled,
+            // or highlight it cleanly ready for click
+            highlightComponentVisualOnly('esp32');
+            currentSpeakingText = COMPONENTS_DATA[0].speechText;
+        });
+
+        function createComponentListUI() {
+            const desktopContainer = document.getElementById('component-list-buttons');
+            const mobileContainer = document.getElementById('mobile-component-pills');
+
+            if (desktopContainer) {
+                desktopContainer.innerHTML = COMPONENTS_DATA.map(comp => `
+                    <button id="btn-comp-${comp.id}" onclick="selectComponentById('${comp.id}')" 
+                        class="w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border border-slate-800 bg-slate-900/65 hover:bg-cyan-500/15 hover:border-cyan-500/40 text-slate-300 hover:text-cyan-300 transition-all duration-200">
+                        <div class="flex items-center gap-2.5 truncate">
+                            <i class="fa-solid ${comp.icon} text-cyan-400 w-4 text-center"></i>
+                            <span class="truncate">${comp.name}</span>
+                        </div>
+                        <i class="fa-solid fa-chevron-right text-[10px] text-slate-500"></i>
+                    </button>
+                `).join('');
+            }
+
+            if (mobileContainer) {
+                mobileContainer.innerHTML = COMPONENTS_DATA.map(comp => `
+                    <button id="pill-comp-${comp.id}" onclick="selectComponentById('${comp.id}')" 
+                        class="flex-shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border border-slate-700/80 bg-slate-900/85 text-slate-200 backdrop-blur-md">
+                        <i class="fa-solid ${comp.icon} text-cyan-400"></i>
+                        <span>${comp.name.split(' ')[0]}</span>
+                    </button>
+                `).join('');
+            }
+        }
+
+        function initScene() {
+            const container = document.getElementById('canvas-container');
+            scene = new THREE.Scene();
+
+            camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(16, 17, 22);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setClearColor(0x020617, 1);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.maxDistance = 65;
+            controls.minDistance = 5;
+            controls.target.set(0, 0.5, 0);
+
+            // Studio Lighting Setup
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+            scene.add(ambientLight);
+
+            const mainLight = new THREE.DirectionalLight(0xffffff, 1.15);
+            mainLight.position.set(18, 32, 20);
+            mainLight.castShadow = true;
+            mainLight.shadow.mapSize.width = 2048;
+            mainLight.shadow.mapSize.height = 2048;
+            mainLight.shadow.bias = -0.0002;
+            scene.add(mainLight);
+            mainLightRef = mainLight;
+
+            const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+            rimLight.position.set(-18, 12, -18);
+            scene.add(rimLight);
+
+            // Lab Workbench Surface (Subtle Grid + Shadow Plane)
+            const gridHelper = new THREE.GridHelper(36, 36, 0x1e293b, 0x0f172a);
+            gridHelper.position.y = -0.02;
+            gridHelper.name = 'lab-grid';
+            scene.add(gridHelper);
+
+            const floorGeo = new THREE.PlaneGeometry(80, 80);
+            const floorMat = new THREE.ShadowMaterial({ opacity: 0.35 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -0.01;
+            floor.receiveShadow = true;
+            floor.name = 'lab-floor';
+            scene.add(floor);
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        // Helper: Create Canvas Texture for Component Labels
+        function createLabelTexture(bgColor, textColor, title, subtitle = '') {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 256;
+            const ctx = canvas.getContext('2d');
+
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.strokeStyle = textColor;
+            ctx.lineWidth = 8;
+            ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
+
+            ctx.fillStyle = textColor;
+            ctx.font = 'bold 46px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(title, canvas.width / 2, subtitle ? canvas.height * 0.38 : canvas.height / 2);
+
+            if (subtitle) {
+                ctx.font = '600 28px sans-serif';
+                ctx.fillText(subtitle, canvas.width / 2, canvas.height * 0.68);
+            }
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        // ====================================================================
+        // BUILD PROCEDURAL 3D THERMOLAB COMPONENTS & WIRING
+        // ====================================================================
+        function buildThermoLab3DSystem() {
+            systemGroup = new THREE.Group();
+            scene.add(systemGroup);
+
+            ['breadboard', 'esp32', 'ds18b20', 'resistor', 'mosfet', 'psu', 'fan'].forEach(id => {
+                const group = new THREE.Group();
+                group.name = id;
+                componentGroups[id] = group;
+                systemGroup.add(group);
+            });
+
+            // ----------------------------------------------------------------
+            // 1. BREADBOARD MB-102 (Center-Left Workbench)
+            // ----------------------------------------------------------------
+            const bbGroup = componentGroups['breadboard'];
+            bbGroup.position.set(-2.2, 0.45, 1.5);
+
+            const bbBodyMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0.05 });
+            const bbBody = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.85, 4.2), bbBodyMat);
+            bbBody.castShadow = true;
+            bbBody.receiveShadow = true;
+            tagInteractiveMesh(bbBody, 'breadboard');
+            bbGroup.add(bbBody);
+
+            // Center Divider Trench
+            const trenchMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.6 });
+            const trench = new THREE.Mesh(new THREE.BoxGeometry(11.3, 0.12, 0.45), trenchMat);
+            trench.position.y = 0.41;
+            tagInteractiveMesh(trench, 'breadboard');
+            bbGroup.add(trench);
+
+            // Red (+) and Blue (-) Power Rail Stripes
+            const redStripeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            const blueStripeMat = new THREE.MeshBasicMaterial({ color: 0x0ea5e9 });
+            [-1.92, 1.48].forEach(zPos => {
+                const rLine = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.03, 0.07), redStripeMat);
+                rLine.position.set(0, 0.43, zPos);
+                bbGroup.add(rLine);
+            });
+            [-1.48, 1.92].forEach(zPos => {
+                const bLine = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.03, 0.07), blueStripeMat);
+                bLine.position.set(0, 0.43, zPos);
+                bbGroup.add(bLine);
+            });
+
+            // Instanced Tie-Point Holes (High visual accuracy, fast rendering)
+            const holeGeo = new THREE.BoxGeometry(0.075, 0.024, 0.075);
+            const holeMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+            const holePositions = [];
+            // 63 columns x 10 terminal holes + 4 rails x 50 holes = 830.
+            for (let i=0; i<63; i++) {
+                const x = -5.1 + i * (10.2/62);
+                [-1.25,-1.02,-0.79,-0.56,-0.33,0.33,0.56,0.79,1.02,1.25].forEach(z=>holePositions.push([x,0.435,z]));
+            }
+            for(let i=0;i<50;i++) {
+                const x = -5.05 + (i + Math.floor(i/5)*0.3) * (10.1/51.7);
+                [-1.77,-1.60,1.60,1.77].forEach(z=>holePositions.push([x,0.435,z]));
+            }
+            const instancedHoles = new THREE.InstancedMesh(holeGeo, holeMat, holePositions.length);
+            const dummy = new THREE.Object3D();
+            holePositions.forEach((pos, idx) => {
+                dummy.position.set(pos[0], pos[1], pos[2]);
+                dummy.updateMatrix();
+                instancedHoles.setMatrixAt(idx, dummy.matrix);
+            });
+            bbGroup.add(instancedHoles);
+
+            // ----------------------------------------------------------------
+            // 2. ESP32 WROOM-32 DEVKIT (Mounted on Left Side of Breadboard)
+            // ----------------------------------------------------------------
+            const espGroup = componentGroups['esp32'];
+            espGroup.position.set(-4.6, 1.45, 1.5);
+
+            const pcbBlackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.4 });
+            const shieldSilverMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.88 });
+            const goldPinMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.25, metalness: 0.9 });
+
+            // Main Black PCB
+            const espPcb = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.16, 2.2), pcbBlackMat);
+            espPcb.castShadow = true;
+            tagInteractiveMesh(espPcb, 'esp32');
+            espGroup.add(espPcb);
+
+            // ESP-WROOM-32 RF Metal Shield
+            const espTex = createLabelTexture('#cbd5e1', '#1e293b', 'ESP-WROOM-32', 'WiFi + BT');
+            const shieldMat = new THREE.MeshStandardMaterial({ map: espTex, roughness: 0.28, metalness: 0.85 });
+            const espShield = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.28, 1.55), shieldMat);
+            espShield.position.set(0.75, 0.22, 0);
+            espShield.castShadow = true;
+            tagInteractiveMesh(espShield, 'esp32');
+            espGroup.add(espShield);
+
+            // PCB Antenna Trace Area
+            const antArea = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.17, 1.55), pcbBlackMat);
+            antArea.position.set(1.88, 0.01, 0);
+            tagInteractiveMesh(antArea, 'esp32');
+            espGroup.add(antArea);
+
+            // Micro-USB Port
+            const usbPort = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.26, 0.72), shieldSilverMat);
+            usbPort.position.set(-2.05, 0.2, 0);
+            tagInteractiveMesh(usbPort, 'esp32');
+            espGroup.add(usbPort);
+
+            // EN & BOOT Tactile Buttons + CP2102 Chip + AMS1117
+            const btnMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+            [-0.75, 0.75].forEach(zOffset => {
+                const swBase = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.35), shieldSilverMat);
+                swBase.position.set(-1.75, 0.15, zOffset);
+                espGroup.add(swBase);
+                const swCap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.12, 12), btnMat);
+                swCap.position.set(-1.75, 0.25, zOffset);
+                espGroup.add(swCap);
+            });
+
+            const cp2102 = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.45), pcbBlackMat);
+            cp2102.position.set(-1.1, 0.13, 0.45);
+            espGroup.add(cp2102);
+
+            // Status LED
+            espLedMaterial = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+            const espLed = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.14), espLedMaterial);
+            espLed.position.set(-1.35, 0.14, -0.45);
+            espGroup.add(espLed);
+
+            // 30 Header Pins going into Breadboard
+            for (let i = 0; i < 15; i++) {
+                const xPin = -1.95 + i * 0.28;
+                [-0.95, 0.95].forEach(zPin => {
+                    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.65, 0.07), goldPinMat);
+                    pin.position.set(xPin, -0.32, zPin);
+                    espGroup.add(pin);
+                });
+            }
+
+            // ----------------------------------------------------------------
+            // 3. SENSOR SUHU DS18B20 (TO-92 + Stainless Probe Variant)
+            // ----------------------------------------------------------------
+            const dsGroup = componentGroups['ds18b20'];
+            dsGroup.position.set(-0.6, 1.35, 0.95);
+
+            // TO-92 Black D-Shape Package
+            const dsBody = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.52, 16), pcbBlackMat);
+            dsBody.position.set(0, 0.45, 0);
+            dsBody.castShadow = true;
+            tagInteractiveMesh(dsBody, 'ds18b20');
+            dsGroup.add(dsBody);
+
+            // 3 Metal Leads (GND, DQ, VDD)
+            [-0.18, 0, 0.18].forEach(xLead => {
+                const lead = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.65, 0.04), shieldSilverMat);
+                lead.position.set(xLead, -0.1, 0);
+                dsGroup.add(lead);
+            });
+
+            // Waterproof Stainless Steel Probe connected via 3-core cable
+            const probeCurve = new THREE.CubicBezierCurve3(
+                new THREE.Vector3(0.2, 0.3, 0),
+                new THREE.Vector3(1.2, 1.6, -1.2),
+                new THREE.Vector3(2.2, 1.8, -2.5),
+                new THREE.Vector3(2.6, 0.45, -3.4)
+            );
+            const probeCable = new THREE.Mesh(new THREE.TubeGeometry(probeCurve, 20, 0.08, 8, false), pcbBlackMat);
+            probeCable.castShadow = true;
+            tagInteractiveMesh(probeCable, 'ds18b20');
+            dsGroup.add(probeCable);
+
+            const stainlessTube = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.8, 16), shieldSilverMat);
+            stainlessTube.rotation.x = Math.PI / 2;
+            stainlessTube.position.set(2.6, 0.35, -4.3);
+            stainlessTube.castShadow = true;
+            tagInteractiveMesh(stainlessTube, 'ds18b20');
+            dsGroup.add(stainlessTube);
+
+            // ----------------------------------------------------------------
+            // 4. RESISTOR 4.7K OHM (Yellow - Violet - Red - Gold)
+            // ----------------------------------------------------------------
+            const resGroup = componentGroups['resistor'];
+            resGroup.position.set(-1.6, 1.15, 2.25);
+
+            const resBeigeMat = new THREE.MeshStandardMaterial({ color: 0xd6b88d, roughness: 0.4 });
+            const resBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.85, 16), resBeigeMat);
+            resBody.rotation.z = Math.PI / 2;
+            resBody.castShadow = true;
+            tagInteractiveMesh(resBody, 'resistor');
+            resGroup.add(resBody);
+
+            // Color Bands: Yellow (4), Violet (7), Red (x100), Gold (±5%)
+            const bandColors = [0xfacc15, 0x9333ea, 0xef4444, 0xeab308];
+            const bandOffsets = [-0.26, -0.09, 0.08, 0.27];
+            bandColors.forEach((col, idx) => {
+                const band = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.148, 0.148, 0.07, 16),
+                    new THREE.MeshBasicMaterial({ color: col })
+                );
+                band.rotation.z = Math.PI / 2;
+                band.position.x = bandOffsets[idx];
+                tagInteractiveMesh(band, 'resistor');
+                resGroup.add(band);
+            });
+
+            // Bent Axial Wire Leads into Breadboard
+            [-0.65, 0.65].forEach(xSide => {
+                const horiz = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 8), shieldSilverMat);
+                horiz.rotation.z = Math.PI / 2;
+                horiz.position.x = xSide * 0.82;
+                resGroup.add(horiz);
+
+                const vert = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.45, 8), shieldSilverMat);
+                vert.position.set(xSide, -0.22, 0);
+                resGroup.add(vert);
+            });
+
+            // ----------------------------------------------------------------
+            // 5. MOSFET IRLZ44N TO-220 PACKAGE (Right Side of Breadboard)
+            // ----------------------------------------------------------------
+            const mosGroup = componentGroups['mosfet'];
+            mosGroup.position.set(2.1, 1.65, 1.5);
+
+            // Black Epoxy Body
+            const mosBody = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.9, 0.42), pcbBlackMat);
+            mosBody.position.y = 0.25;
+            mosBody.castShadow = true;
+            tagInteractiveMesh(mosBody, 'mosfet');
+            mosGroup.add(mosBody);
+
+            // Metal Heatsink Tab with Mounting Hole
+            const mosTab = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.65, 0.12), shieldSilverMat);
+            mosTab.position.set(0, 0.95, -0.14);
+            mosTab.castShadow = true;
+            tagInteractiveMesh(mosTab, 'mosfet');
+            mosGroup.add(mosTab);
+
+            const tabHole = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.14, 16), new THREE.MeshBasicMaterial({ color: 0x020617 }));
+            tabHole.rotation.x = Math.PI / 2;
+            tabHole.position.set(0, 0.98, -0.14);
+            mosGroup.add(tabHole);
+
+            // 3 Pins: Gate (Pin 1), Drain (Pin 2), Source (Pin 3)
+            [-0.28, 0, 0.28].forEach(xPin => {
+                const leg = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.95, 0.05), shieldSilverMat);
+                leg.position.set(xPin, -0.55, 0);
+                mosGroup.add(leg);
+            });
+
+            // ----------------------------------------------------------------
+            // 6. POWER SUPPLY SWITCHING 12V 30A (Back-Left Industrial Unit)
+            // ----------------------------------------------------------------
+            const psuGroup = componentGroups['psu'];
+            psuGroup.position.set(-4.2, 1.35, -4.5);
+
+            const alumMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.32, metalness: 0.82 });
+            const psuTex = createLabelTexture('#e2e8f0', '#0284c7', 'POWER SUPPLY', '12V DC  30A');
+            const psuTopMat = new THREE.MeshStandardMaterial({ map: psuTex, roughness: 0.35, metalness: 0.75 });
+
+            const psuCase = new THREE.Mesh(
+                new THREE.BoxGeometry(4.6, 2.5, 7.6),
+                [alumMat, alumMat, psuTopMat, alumMat, alumMat, alumMat]
+            );
+            psuCase.castShadow = true;
+            psuCase.receiveShadow = true;
+            tagInteractiveMesh(psuCase, 'psu');
+            psuGroup.add(psuCase);
+
+            // Top Cooling Fan Vent Grill
+            const grillRing = new THREE.Mesh(new THREE.RingGeometry(0.35, 1.15, 24), pcbBlackMat);
+            grillRing.rotation.x = -Math.PI / 2;
+            grillRing.position.set(-0.7, 1.26, -1.8);
+            psuGroup.add(grillRing);
+
+            // Front Screw Terminal Block (+V, -V, Ground, 220V AC)
+            const termBlockMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+            const termBlock = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.75, 0.85), termBlockMat);
+            termBlock.position.set(0, -0.65, 3.85);
+            tagInteractiveMesh(termBlock, 'psu');
+            psuGroup.add(termBlock);
+
+            // 7 Terminal Screws + Yellow/Blue Adjust Trimmer
+            for (let i = 0; i < 7; i++) {
+                const screw = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 12), goldPinMat);
+                screw.position.set(-1.55 + i * 0.52, -0.25, 3.85);
+                psuGroup.add(screw);
+            }
+            const adjPot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.2, 12), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+            adjPot.rotation.x = Math.PI / 2;
+            adjPot.position.set(-1.95, -0.65, 4.25);
+            psuGroup.add(adjPot);
+
+            // ----------------------------------------------------------------
+            // 7. WFX DC BRUSHLESS FAN 5x5 12V (Right Side Cooling Unit)
+            // ----------------------------------------------------------------
+            const fanGroup = componentGroups['fan'];
+            fanGroup.position.set(6.8, 2.3, -1.2);
+            fanGroup.rotation.y = -Math.PI / 6;
+
+            const fanFrameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.2 });
+
+            // Square Outer Frame with Circular Bore (ExtrudeGeometry)
+            const fanShape = new THREE.Shape();
+            const half = 2.1;
+            fanShape.moveTo(-half, -half);
+            fanShape.lineTo(half, -half);
+            fanShape.lineTo(half, half);
+            fanShape.lineTo(-half, half);
+            fanShape.closePath();
+
+            const boreHole = new THREE.Path();
+            boreHole.absarc(0, 0, 1.82, 0, Math.PI * 2, false);
+            fanShape.holes.push(boreHole);
+
+            // 4 Corner Screw Mounting Holes
+            [[-1.7, -1.7], [1.7, -1.7], [1.7, 1.7], [-1.7, 1.7]].forEach(([hx, hy]) => {
+                const mHole = new THREE.Path();
+                mHole.absarc(hx, hy, 0.2, 0, Math.PI * 2, false);
+                fanShape.holes.push(mHole);
+            });
+
+            const fanExtrude = new THREE.ExtrudeGeometry(fanShape, { depth: 1.0, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2 });
+            fanExtrude.center();
+            const fanHousing = new THREE.Mesh(fanExtrude, fanFrameMat);
+            fanHousing.castShadow = true;
+            tagInteractiveMesh(fanHousing, 'fan');
+            fanGroup.add(fanHousing);
+
+            // Rotating Hub + 9 Aerodynamic Fan Blades + WFX Label
+            fanBladesGroup = new THREE.Group();
+            fanGroup.add(fanBladesGroup);
+
+            const hubMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.85, 24), fanFrameMat);
+            hubMesh.rotation.x = Math.PI / 2;
+            tagInteractiveMesh(hubMesh, 'fan');
+            fanBladesGroup.add(hubMesh);
+
+            // WFX DC 12V Sticker on Hub Front
+            const wfxTex = createLabelTexture('#f8fafc', '#10b981', 'WFX 5012', 'DC 12V FAN');
+            const wfxSticker = new THREE.Mesh(
+                new THREE.CircleGeometry(0.8, 24),
+                new THREE.MeshBasicMaterial({ map: wfxTex })
+            );
+            wfxSticker.position.z = 0.44;
+            tagInteractiveMesh(wfxSticker, 'fan');
+            fanBladesGroup.add(wfxSticker);
+
+            // 9 Curved Fan Blades
+            const bladeGeo = new THREE.BoxGeometry(0.85, 0.38, 0.07);
+            for (let b = 0; b < 9; b++) {
+                const angle = (b / 9) * Math.PI * 2;
+                const bladePivot = new THREE.Group();
+                bladePivot.rotation.z = angle;
+
+                const blade = new THREE.Mesh(bladeGeo, fanFrameMat);
+                blade.position.set(1.22, 0, 0);
+                blade.rotation.x = 0.52; // Pitch angle
+                tagInteractiveMesh(blade, 'fan');
+                bladePivot.add(blade);
+                fanBladesGroup.add(bladePivot);
+            }
+
+            // ----------------------------------------------------------------
+            // 8. COMPLETE THERMOLAB CIRCUIT WIRING (Color-Coded 3D Tubes)
+            // ----------------------------------------------------------------
+            wiringGroup = new THREE.Group();
+            systemGroup.add(wiringGroup);
+
+            const wireDefs = [
+                // 1. PSU +12V (Red) -> Fan Red Wire
+                {
+                    color: 0xef4444, radius: 0.07,
+                    pts: [[-5.7, 0.7, -0.3], [-4.5, 0.4, -1.5], [1.5, 0.5, -2.5], [5.8, 1.3, -1.2]]
+                },
+                // 2. Fan Black Wire -> MOSFET Drain (Pin 2)
+                {
+                    color: 0x1e293b, radius: 0.07,
+                    pts: [[5.8, 1.1, -1.0], [4.2, 0.6, 0.2], [2.8, 0.9, 1.2], [2.1, 0.95, 1.5]]
+                },
+                // 3. PSU -V GND (Blue/Black) -> Breadboard Blue Rail & MOSFET Source (Pin 3)
+                {
+                    color: 0x0284c7, radius: 0.065,
+                    pts: [[-4.7, 0.7, -0.3], [-4.7, 0.4, 2.2], [-2.2, 0.9, 3.4], [2.38, 0.95, 1.5]]
+                },
+                // 4. ESP32 PWM Pin (Orange) -> MOSFET Gate (Pin 1)
+                {
+                    color: 0xf97316, radius: 0.055, isPwm: true,
+                    pts: [[-3.5, 1.1, 2.45], [-2.0, 1.35, 2.9], [0.5, 1.35, 2.8], [1.82, 0.95, 1.5]]
+                },
+                // 5. ESP32 3.3V (Red) -> Breadboard Red Rail & DS18B20 VDD
+                {
+                    color: 0xdc2626, radius: 0.05,
+                    pts: [[-6.5, 1.1, 2.45], [-6.5, 0.95, 3.0], [-0.42, 0.95, 1.3]]
+                },
+                // 6. ESP32 GPIO4 Data (Yellow) -> DS18B20 DQ & 4.7k Resistor
+                {
+                    color: 0xfacc15, radius: 0.05,
+                    pts: [[-4.6, 1.1, 0.55], [-2.2, 1.15, 2.25], [-0.6, 0.95, 1.3]]
+                }
+            ];
+
+            const FLOW_COLORS = [0xffd54a, 0xffd54a, 0xffd54a, 0x38e8ff, 0xfff176, 0x86efac];
+            const FLOW_REVERSE = [false, false, true, false, false, false]; // kabel GND: arus kembali ke PSU
+            wireDefs.forEach((w, wi) => {
+                const vectors = w.pts.map(p => new THREE.Vector3(p[0], p[1], p[2]));
+                const curve = new THREE.CatmullRomCurve3(vectors);
+                const tubeGeo = new THREE.TubeGeometry(curve, 32, w.radius, 8, false);
+                const tubeMat = new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.45, metalness: 0.15 });
+                const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+                tubeMesh.castShadow = true;
+                wiringGroup.add(tubeMesh);
+                flowItems.push({ curve: curve, color: FLOW_COLORS[wi] || 0xffd54a, dir: FLOW_REVERSE[wi] ? -1 : 1, len: curve.getLength(), parts: [] });
+
+                // Animated PWM Signal Pulse Sphere along PWM Wire
+                if (w.isPwm) {
+                    const pulseGeo = new THREE.SphereGeometry(0.14, 12, 12);
+                    const pulseMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+                    const pulseMesh = new THREE.Mesh(pulseGeo, pulseMat);
+                    wiringGroup.add(pulseMesh);
+                    pwmSignalPulses.push({ mesh: pulseMesh, curve: curve, t: 0 });
+                }
+            });
+
+            buildCurrentFlow();
+        }
+
+        // ====================================================================
+        // ALIRAN ARUS LISTRIK (partikel bercahaya mengikuti jalur kabel)
+        // ====================================================================
+        function makeGlowTexture() {
+            const c = document.createElement('canvas');
+            c.width = c.height = 64;
+            const g = c.getContext('2d');
+            const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+            grad.addColorStop(0, 'rgba(255,255,255,1)');
+            grad.addColorStop(0.25, 'rgba(255,255,255,0.75)');
+            grad.addColorStop(1, 'rgba(255,255,255,0)');
+            g.fillStyle = grad;
+            g.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
+        function buildCurrentFlow() {
+            flowGroup = new THREE.Group();
+            flowGroup.visible = false;
+            wiringGroup.add(flowGroup);
+            const glowTex = makeGlowTexture();
+            const coreGeo = new THREE.SphereGeometry(0.12, 12, 12);
+            flowItems.forEach(fw => {
+                const n = Math.max(4, Math.round(fw.len / 1.25));
+                for (let i = 0; i < n; i++) {
+                    const holder = new THREE.Group();
+                    holder.add(new THREE.Mesh(coreGeo, new THREE.MeshBasicMaterial({ color: fw.color })));
+                    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+                        map: glowTex, color: fw.color, transparent: true, opacity: 0.9,
+                        blending: THREE.AdditiveBlending, depthWrite: false
+                    }));
+                    glow.scale.set(0.85, 0.85, 1);
+                    holder.add(glow);
+                    flowGroup.add(holder);
+                    fw.parts.push({ obj: holder, off: i / n });
+                }
+            });
+        }
+
+        function toggleCurrentFlow() {
+            playBeepSound();
+            isCurrentOn = !isCurrentOn;
+            const btn = document.getElementById('btn-flow');
+            btn.classList.toggle('border-amber-400', isCurrentOn);
+            btn.classList.toggle('text-amber-300', isCurrentOn);
+            if (isCurrentOn && !isWiringVisible) toggleWiring();
+        }
+
+        function tagInteractiveMesh(mesh, componentId) {
+            mesh.userData = { componentId: componentId };
+            interactiveMeshes.push(mesh);
+        }
+
+        // ====================================================================
+        // INTERACTION, RAYCASTING & SELECTION HANDLERS
+        // ====================================================================
+        function setupInteractions() {
+            const raycaster = new THREE.Raycaster();
+            const mouse = new THREE.Vector2();
+            let pointerDownPos = { x: 0, y: 0 };
+
+            window.addEventListener('pointerdown', (e) => {
+                pointerDownPos = { x: e.clientX, y: e.clientY };
+            });
+
+            window.addEventListener('pointerup', (e) => {
+                if (isARActive) return;
+                // Distinguish drag orbit from deliberate click
+                const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+                if (dist > 6) return;
+
+                if (e.target.closest('#info-card') || e.target.closest('header') || e.target.closest('button') || e.target.closest('#mobile-component-pills')) return;
+
+                mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+                mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(interactiveMeshes);
+
+                if (intersects.length > 0) {
+                    const compId = intersects[0].object.userData.componentId;
+                    if (compId) {
+                        selectComponentById(compId);
+                    }
+                }
+            });
+        }
+
+        function highlightComponentVisualOnly(id) {
+            showInfoCard();
+            const compData = COMPONENTS_DATA.find(c => c.id === id);
+            if (!compData) return;
+
+            COMPONENTS_DATA.forEach(c => {
+                const btn = document.getElementById(`btn-comp-${c.id}`);
+                if (btn) {
+                    btn.className = c.id === id
+                        ? "w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border border-cyan-400 bg-cyan-500/20 text-cyan-300 font-bold shadow-lg shadow-cyan-500/10"
+                        : "w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border border-slate-800 bg-slate-900/65 hover:bg-cyan-500/15 hover:border-cyan-500/40 text-slate-300 hover:text-cyan-300 transition-all duration-200";
+                }
+                const pill = document.getElementById(`pill-comp-${c.id}`);
+                if (pill) {
+                    pill.className = c.id === id
+                        ? "flex-shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold flex items-center gap-1.5 border border-cyan-400 bg-cyan-500/30 text-cyan-200 shadow-md"
+                        : "flex-shrink-0 px-3 py-1.5 rounded-full text-[11px] font-semibold flex items-center gap-1.5 border border-slate-700/80 bg-slate-900/85 text-slate-300 backdrop-blur-md";
+                }
+            });
+
+            const tagEl = document.getElementById('info-tag');
+            const titleEl = document.getElementById('info-title');
+            const descEl = document.getElementById('info-desc');
+            const tipsEl = document.getElementById('info-tips');
+            const iconContainer = document.getElementById('info-icon');
+            const specsContainer = document.getElementById('info-specs');
+
+            if (tagEl) tagEl.innerText = compData.tag;
+            if (titleEl) titleEl.innerText = compData.name;
+            if (descEl) descEl.innerText = compData.desc;
+            if (tipsEl) tipsEl.innerText = compData.tips;
+            if (iconContainer) iconContainer.innerHTML = `<i class="fa-solid ${compData.icon}"></i>`;
+            if (specsContainer) {
+                specsContainer.innerHTML = compData.specs.map(s => `
+                    <div class="bg-slate-900/85 p-2 rounded-lg border border-slate-700/60">
+                        <span class="text-slate-400 block text-[10px] font-medium uppercase">${s.label}</span>
+                        <span class="text-cyan-300 font-semibold font-orbitron text-[10px] sm:text-[11px]">${s.val}</span>
+                    </div>
+                `).join('');
+            }
+
+            Object.keys(componentGroups).forEach(key => {
+                componentGroups[key].traverse((child) => {
+                    if (child.isMesh && child.material && child.material.emissive) {
+                        if (key === id) {
+                            child.material.emissive.setHex(0x0284c7);
+                            child.material.emissiveIntensity = 0.35;
+                        } else {
+                            child.material.emissive.setHex(0x000000);
+                            child.material.emissiveIntensity = 0;
+                        }
+                    }
+                });
+            });
+        }
+
+        function selectComponentById(id) {
+            const compData = COMPONENTS_DATA.find(c => c.id === id);
+            if (!compData) return;
+
+            stopSpeech();
+            currentSpeakingText = compData.speechText;
+            playBeepSound();
+            highlightComponentVisualOnly(id);
+            speakText(compData.speechText);
+        }
+
+        function closeInfoCard() {
+            deselectComponent();
+            document.getElementById('info-card').classList.add('hidden');
+            const r = document.getElementById('info-reopen');
+            r.classList.remove('hidden');
+            r.classList.add('flex');
+        }
+
+        function showInfoCard() {
+            const c = document.getElementById('info-card');
+            if (c) c.classList.remove('hidden');
+            const r = document.getElementById('info-reopen');
+            if (r) { r.classList.add('hidden'); r.classList.remove('flex'); }
+        }
+
+        function deselectComponent() {
+            stopSpeech();
+            playBeepSound();
+            Object.keys(componentGroups).forEach(key => {
+                componentGroups[key].traverse((child) => {
+                    if (child.isMesh && child.material && child.material.emissive) {
+                        child.material.emissive.setHex(0x000000);
+                        child.material.emissiveIntensity = 0;
+                    }
+                });
+            });
+            COMPONENTS_DATA.forEach(c => {
+                const btn = document.getElementById(`btn-comp-${c.id}`);
+                if (btn) btn.className = "w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 border border-slate-800 bg-slate-900/65 hover:bg-cyan-500/15 hover:border-cyan-500/40 text-slate-300 hover:text-cyan-300 transition-all duration-200";
+            });
+        }
+
+        // ====================================================================
+        // TOOLBAR CONTROLS (EXPLODE, FAN SIMULATION, WIRING, AR MODE)
+        // ====================================================================
+        const INITIAL_POSITIONS = {
+            breadboard: { x: -2.2, y: 0.45, z: 1.5 },
+            esp32:      { x: -4.6, y: 1.45, z: 1.5 },
+            ds18b20:    { x: -0.6, y: 1.35, z: 0.95 },
+            resistor:   { x: -1.6, y: 1.15, z: 2.25 },
+            mosfet:     { x: 2.1,  y: 1.65, z: 1.5 },
+            psu:        { x: -4.2, y: 1.35, z: -4.5 },
+            fan:        { x: 6.8,  y: 2.3,  z: -1.2 }
+        };
+
+        const EXPLODE_OFFSETS = {
+            breadboard: { x: 0,    y: -0.6, z: 1.2 },
+            esp32:      { x: -1.8, y: 3.4,  z: 2.0 },
+            ds18b20:    { x: 0.2,  y: 3.8,  z: 0.5 },
+            resistor:   { x: -0.6, y: 2.6,  z: 3.2 },
+            mosfet:     { x: 2.2,  y: 3.2,  z: 2.0 },
+            psu:        { x: -2.2, y: 1.8,  z: -2.4 },
+            fan:        { x: 2.8,  y: 2.2,  z: -0.8 }
+        };
+
+        function toggleExplode() {
+            playWhooshSound();
+            isExploded = !isExploded;
+            const btn = document.getElementById('btn-explode');
+            btn.classList.toggle('border-cyan-400', isExploded);
+            btn.classList.toggle('bg-cyan-500/30', isExploded);
+
+            Object.keys(componentGroups).forEach(id => {
+                const group = componentGroups[id];
+                const base = INITIAL_POSITIONS[id];
+                const off = isExploded ? EXPLODE_OFFSETS[id] : { x: 0, y: 0, z: 0 };
+                
+                gsap.to(group.position, {
+                    x: base.x + off.x,
+                    y: base.y + off.y,
+                    z: base.z + off.z,
+                    duration: 1.1,
+                    ease: "power3.out"
+                });
+            });
+
+            // Hide wiring gently when exploded so individual pins are clearly visible
+            if (wiringGroup) {
+                wiringGroup.visible = !isExploded && isWiringVisible;
+            }
+        }
+
+        function toggleFanSimulation() {
+            isFanSimulating = !isFanSimulating;
+            const btn = document.getElementById('btn-fan');
+            btn.classList.toggle('border-emerald-400', isFanSimulating);
+            btn.classList.toggle('text-emerald-400', isFanSimulating);
+
+            if (isFanSimulating) {
+                startFanSound();
+            } else {
+                stopFanSound();
+            }
+        }
+
+        function toggleWiring() {
+            playBeepSound();
+            isWiringVisible = !isWiringVisible;
+            const btn = document.getElementById('btn-wiring');
+            btn.classList.toggle('border-cyan-400', isWiringVisible);
+            btn.classList.toggle('text-cyan-400', isWiringVisible);
+            if (wiringGroup) {
+                wiringGroup.visible = isWiringVisible && !isExploded;
+            }
+        }
+
+        function resetCamera() {
+            if (isARActive || arStarting) { showToast('Posisi kamera AR mengikuti marker.'); return; }
+            playWhooshSound();
+            gsap.to(camera.position, { x: 16, y: 17, z: 22, duration: 1.3, ease: "power2.inOut" });
+            gsap.to(controls.target, { x: 0, y: 0.5, z: 0, duration: 1.3, ease: "power2.inOut" });
+        }
+
+        function toggleAutoRotate() {
+            if (isARActive || arStarting) { showToast('Putar marker untuk melihat rangkaian dari sisi lain.'); return; }
+            playBeepSound();
+            autoRotate = !autoRotate;
+            controls.autoRotate = autoRotate;
+            controls.autoRotateSpeed = 1.8;
+            const btn = document.getElementById('btn-rotate');
+            btn.classList.toggle('border-cyan-400', autoRotate);
+            btn.classList.toggle('text-cyan-400', autoRotate);
+        }
+
+        // ====================================================================
+        // MODE AR BERBASIS BARCODE MARKER (AR.js)
+        // ====================================================================
+        const MARKER_BITS = '11010010';
+
+        // Gambar isi marker (grid 16x16): blok orientasi kiri-atas + batang barcode
+        function drawMarkerInner(c, x, y, size) {
+            const cell = size / 16;
+            c.fillStyle = '#000';
+            c.fillRect(x, y, cell * 4, cell * 4);
+            for (let i = 0; i < 8; i++) {
+                if (MARKER_BITS[i] === '1') c.fillRect(x + i * 2 * cell, y + cell * 5, cell * 2, cell * 11);
+            }
+        }
+
+        // Marker lengkap untuk dicetak: bingkai hitam tebal + isi barcode (rasio isi 50%)
+        function drawFullMarker(canvas, size) {
+            canvas.width = canvas.height = size;
+            const c = canvas.getContext('2d');
+            const m = size / 18, full = size - 2 * m, inner = full * 0.5, ix = m + (full - inner) / 2;
+            c.fillStyle = '#fff'; c.fillRect(0, 0, size, size);
+            c.fillStyle = '#000'; c.fillRect(m, m, full, full);
+            c.fillStyle = '#fff'; c.fillRect(ix, ix, inner, inner);
+            drawMarkerInner(c, ix, ix, inner);
+        }
+
+        // Berkas pola (.patt) dibuat otomatis dari gambar barcode yang sama (4 orientasi, urutan BGR)
+        function buildPatternFile() {
+            const cv = document.createElement('canvas');
+            cv.width = cv.height = 16;
+            const cx = cv.getContext('2d', { willReadFrequently: true });
+            let out = '';
+            for (let o = 0; o < 4; o++) {
+                cx.save();
+                cx.fillStyle = '#fff'; cx.fillRect(0, 0, 16, 16);
+                cx.translate(8, 8); cx.rotate(-o * Math.PI / 2); cx.translate(-8, -8);
+                drawMarkerInner(cx, 0, 0, 16);
+                cx.restore();
+                const d = cx.getImageData(0, 0, 16, 16).data;
+                if (o) out += '\n';
+                for (let ch = 2; ch >= 0; ch--) {
+                    for (let y = 0; y < 16; y++) {
+                        const row = [];
+                        for (let x = 0; x < 16; x++) row.push(String(d[(y * 16 + x) * 4 + ch]).padStart(3));
+                        out += row.join(' ') + '\n';
+                    }
+                }
+            }
+            return out;
+        }
+
+        function openMarkerModal() {
+            const canvas = document.getElementById('marker-canvas');
+            drawFullMarker(canvas, 720);
+            document.getElementById('marker-download').href = canvas.toDataURL('image/png');
+            document.getElementById('marker-modal').classList.remove('hidden');
+        }
+        function closeMarkerModal() { document.getElementById('marker-modal').classList.add('hidden'); }
+
+        function arResize() {
+            if (!arSource || !renderer) return;
+            const v = arSource.domElement;
+            const host = document.getElementById('canvas-container');
+            const w = host.clientWidth, h = host.clientHeight;
+            if (!w || !h || !v.videoWidth || !v.videoHeight) return;
+            // Same cover rectangle for camera and WebGL: identical aspect and crop.
+            const k = Math.max(w / v.videoWidth, h / v.videoHeight);
+            const rw = Math.round(v.videoWidth * k), rh = Math.round(v.videoHeight * k);
+            renderer.setSize(rw, rh, false);
+            [v, renderer.domElement].forEach(el => {
+                Object.assign(el.style, { position:'absolute', width:rw+'px', height:rh+'px',
+                    left:((w-rw)/2)+'px', top:((h-rh)/2)+'px', marginLeft:'0px', marginTop:'0px',
+                    maxWidth:'none', maxHeight:'none', transform:'none' });
+            });
+            v.style.zIndex = '0'; v.style.objectFit = 'fill';
+            renderer.domElement.style.zIndex = '1';
+        }
+
+        function withTimeout(promise, ms, message) {
+            let timer;
+            return Promise.race([promise, new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error(message)), ms);
+            })]).finally(() => clearTimeout(timer));
+        }
+
+        function updateBreadboardScanGuide(active, found = false) {
+            const guide = document.getElementById('bbScanGuide');
+            clearTimeout(bbScanTimer);
+            guide.classList.toggle('hidden', !active);
+            guide.classList.toggle('found', active && found);
+            guide.classList.remove('locked');
+            guide.querySelector('.scan-guide-text').textContent = found ? 'Marker terdeteksi — tahan posisi kamera.' : 'Masukkan seluruh marker ke dalam bingkai. Jangan potong border hitam.';
+            if (active && found) bbScanTimer = setTimeout(() => guide.classList.add('locked'), 750);
+        }
+
+        function setARStatus(found) {
+            updateBreadboardScanGuide(isARActive, found);
+            const t = document.getElementById('ar-status-text');
+            const ic = document.getElementById('ar-status-icon');
+            if (!t) return;
+            if (found) {
+                t.innerText = 'Marker terdeteksi — rangkaian 3D aktif di atas marker.';
+                ic.className = 'fa-solid fa-bolt text-base text-amber-300';
+            } else {
+                t.innerText = 'Mode AR aktif — letakkan marker di dalam bingkai scan.';
+                ic.className = 'fa-solid fa-barcode text-base ar-hint-pulse';
+            }
+        }
+
+        const AR_LIB_URLS = [
+            'https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/three.js/build/ar-threex.js',
+            'https://cdn.jsdelivr.net/npm/@ar-js-org/ar.js@3.4.5/three.js/build/ar-threex.js',
+            'https://unpkg.com/@ar-js-org/ar.js@3.4.5/three.js/build/ar-threex.js',
+            'https://raw.githack.com/AR-js-org/AR.js/3.4.5/three.js/build/ar-threex.js'
+        ];
+
+        function loadScriptOnce(url) {
+            return new Promise((resolve, reject) => {
+                const el = document.createElement('script');
+                el.src = url;
+                el.async = true;
+                el.onload = () => resolve();
+                el.onerror = () => { el.remove(); reject(new Error('gagal memuat ' + url)); };
+                document.head.appendChild(el);
+            });
+        }
+
+        async function ensureARLibrary() {
+            if (window.THREEx && THREEx.ArToolkitSource) return true;
+            for (const url of AR_LIB_URLS) {
+                try {
+                    setARLoading('Memuat pustaka AR...');
+                    await loadScriptOnce(url);
+                    if (window.THREEx && THREEx.ArToolkitSource) return true;
+                } catch (e) { /* coba alamat berikutnya */ }
+            }
+            return false;
+        }
+
+        function setARLoading(msg) {
+            const arBtnText = document.getElementById('ar-btn-text');
+            if (arBtnText) arBtnText.innerText = msg;
+        }
+
+        async function pickCameraParamsUrl() {
+            const urls = [
+                'https://cdn.jsdelivr.net/gh/AR-js-org/AR.js@3.4.5/data/data/camera_para.dat',
+                'https://raw.githack.com/AR-js-org/AR.js/master/data/data/camera_para.dat'
+            ];
+            for (const u of urls) {
+                try {
+                    const ctl = new AbortController();
+                    const timer = setTimeout(() => ctl.abort(), 5000);
+                    const r = await fetch(u, { signal: ctl.signal });
+                    clearTimeout(timer);
+                    if (r.ok) return u;
+                } catch (e) {}
+            }
+            return urls[0];
+        }
+
+        async function startAR() {
+            const session = ++arSession;
+            if (!(await ensureARLibrary())) throw new Error('Pustaka AR.js gagal dimuat. Periksa internet.');
+            if (session !== arSession) return false;
+            if (!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera memerlukan HTTPS atau localhost.');
+            if (!pattBlobUrl) pattBlobUrl = URL.createObjectURL(new Blob([buildPatternFile()], {type:'text/plain'}));
+            setARLoading('Membuka kamera...');
+            const v = document.createElement('video');
+            v.autoplay = true; v.muted = true; v.playsInline = true;
+            v.setAttribute('playsinline','');
+            arSource = {domElement:v, ready:false};
+            document.getElementById('canvas-container').prepend(v);
+            const stream = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}, width:{ideal:1280}, height:{ideal:720}}});
+            if (session !== arSession) { stream.getTracks().forEach(t=>t.stop()); return false; }
+            v.srcObject = stream;
+            await withTimeout(v.play(), 15000, 'Video kamera tidak dapat dimulai.');
+            if (!v.videoWidth) await withTimeout(new Promise(resolve => v.addEventListener('loadedmetadata',resolve,{once:true})), 10000, 'Kamera tidak menghasilkan gambar.');
+            if (session !== arSession) return false;
+            arSource.ready = true;
+            v.addEventListener('resize', arResize);
+            arResize();
+            setARLoading('Memuat data AR...');
+            const camUrl = await pickCameraParamsUrl();
+            if (session !== arSession) return false;
+            const width = 640, height = Math.round(width * v.videoHeight / v.videoWidth);
+            const ctx = new THREEx.ArToolkitContext({ cameraParametersUrl: camUrl, detectionMode:'mono', canvasWidth:width, canvasHeight:height, maxDetectionRate:30, patternRatio:0.5 });
+            arContext = ctx;
+            await withTimeout(new Promise(resolve => ctx.init(resolve)), 20000, 'Data kalibrasi AR gagal dimuat.');
+            if (session !== arSession) return false;
+            arCamera = new THREE.Camera();
+            arCamera.matrixAutoUpdate = false;
+            arCamera.projectionMatrix.copy(ctx.getProjectionMatrix());
+            arCamera.projectionMatrixInverse.copy(arCamera.projectionMatrix).invert();
+            arCamera.updateMatrixWorld(true);
+            markerRoot = new THREE.Group();
+            markerRoot.visible = false;
+            scene.add(markerRoot);
+            markerControls = new THREEx.ArMarkerControls(ctx, markerRoot, {
+                type:'pattern', patternUrl:pattBlobUrl, size:1, changeMatrixMode:'modelViewMatrix', minConfidence:0.55
+            });
+            // Center model horizontally and put its bottom just above the marker plane.
+            systemGroup.updateMatrixWorld(true);
+            const bounds = new THREE.Box3().setFromObject(systemGroup);
+            const center = bounds.getCenter(new THREE.Vector3());
+            const span = bounds.getSize(new THREE.Vector3());
+            const scale = Math.min(AR_SCALE, 1.25 / Math.max(span.x, span.z));
+            systemGroup.scale.setScalar(scale);
+            systemGroup.position.set(-center.x*scale, -bounds.min.y*scale + 0.025, -center.z*scale);
+            arVisualRoot = new THREE.Group();
+            arVisualRoot.visible = false;
+            arLastSeen = -Infinity;
+            scene.add(arVisualRoot);
+            arVisualRoot.add(systemGroup);
+            controls.enabled = false;
+            if (mainLightRef) mainLightRef.castShadow = false;
+            const fl = scene.getObjectByName('lab-floor'); if (fl) fl.visible = false;
+            const grid = scene.getObjectByName('lab-grid'); if (grid) grid.visible = false;
+            arResize();
+            return true;
+        }
+
+        function stopAR() {
+            ++arSession;
+            updateBreadboardScanGuide(false);
+            try {
+                if (arSource && arSource.domElement) {
+                    const v = arSource.domElement;
+                    if (v.srcObject) v.srcObject.getTracks().forEach(t => t.stop());
+                    if (v.parentNode) v.parentNode.removeChild(v);
+                }
+                if (markerControls && markerControls.dispose) markerControls.dispose();
+                if (arContext && arContext.arController && arContext.arController.dispose) arContext.arController.dispose();
+            } catch (e) {}
+            if (arVisualRoot) { scene.add(systemGroup); scene.remove(arVisualRoot); }
+            if (markerRoot) scene.remove(markerRoot);
+            arVisualRoot = null; arLastSeen = -Infinity;
+            systemGroup.scale.setScalar(1);
+            systemGroup.position.set(0, 0, 0);
+            markerRoot = null; markerControls = null; arContext = null; arSource = null; arCamera = null; arMarkerVisible = false;
+
+            // kembalikan kamera 3D
+            renderer.domElement.style.width = ''; renderer.domElement.style.height = '';
+            renderer.domElement.style.marginLeft = ''; renderer.domElement.style.marginTop = '';
+            renderer.domElement.style.position = ''; renderer.domElement.style.left = ''; renderer.domElement.style.top = ''; renderer.domElement.style.zIndex = ''; renderer.domElement.style.transform = '';
+            camera.position.set(16, 17, 22);
+            controls.target.set(0, 0.5, 0);
+            controls.enabled = true;
+            camera.lookAt(controls.target);
+            renderer.setClearColor(0x020617, 1);
+            if (mainLightRef) mainLightRef.castShadow = true;
+            const fl = scene.getObjectByName('lab-floor'); if (fl) fl.visible = true;
+            const grid = scene.getObjectByName('lab-grid'); if (grid) grid.visible = true;
+            onWindowResize();
+        }
+
+        async function toggleARMode() {
+            if (arStarting) return;
+            playBeepSound();
+            const arInstructions = document.getElementById('ar-instructions');
+            const arBtnText = document.getElementById('ar-btn-text');
+            document.getElementById('ar-video-feed').style.display = 'none';
+
+            if (!isARActive) {
+                arStarting = true;
+                arBtnText.innerText = 'Memulai...';
+                try {
+                    const ok = await startAR();
+                    if (!ok) { arBtnText.innerText = 'AR Barcode'; if (arSource) stopAR(); arStarting = false; return; }
+                    isARActive = true;
+                    renderer.setClearColor(0x000000, 0);
+                    arInstructions.classList.remove('hidden');
+                    arBtnText.innerText = 'Matikan AR';
+                    setARStatus(false);
+                    openMarkerHintOnce();
+                } catch (err) {
+                    const n = err && err.name ? err.name : '';
+                    showToast(n === 'NotAllowedError' || n === 'PermissionDeniedError' ? 'Izin kamera ditolak. Izinkan kamera pada pengaturan browser lalu coba lagi.' : (n === 'NotFoundError' ? 'Kamera tidak ditemukan pada perangkat ini.' : (err?.message || 'Mode AR gagal dimulai. Pastikan kamera aktif dan halaman dibuka lewat HTTPS atau localhost.')));
+                    try { if (arSource) stopAR(); } catch (e) {}
+                    isARActive = false;
+                    arBtnText.innerText = 'AR Barcode';
+                }
+                arStarting = false;
+            } else {
+                isARActive = false;
+                stopAR();
+                arInstructions.classList.add('hidden');
+                arBtnText.innerText = 'AR Barcode';
+                renderer.setClearColor(0x020617, 1);
+            }
+        }
+
+        let markerHintShown = false;
+        function openMarkerHintOnce() {
+            if (markerHintShown) return;
+            markerHintShown = true;
+            showToast('Arahkan kamera ke marker ThermoLab. Ketuk "Lihat Barcode" bila belum punya.');
+        }
+
+        window.addEventListener('pagehide', () => {
+            if (arSource || arStarting) { isARActive = false; stopAR(); }
+        });
+        window.addEventListener('message', e => {
+            if (e.source === window.parent && e.origin === location.origin && e.data === 'thermolab-stop-ar') {
+                if (isARActive) toggleARMode();
+                else if (arStarting) { ++arSession; if (arSource) stopAR(); }
+            }
+        });
+
+        function onWindowResize() {
+            if (isARActive || arStarting) { arResize(); return; }
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ====================================================================
+        // MAIN ANIMATION LOOP
+        // ====================================================================
+        function animate(time) {
+            requestAnimationFrame(animate);
+            if (!isARActive && !arStarting) controls.update();
+
+            // Pulse ESP32 Status LED
+            if (espLedMaterial) {
+                const pulse = (Math.sin(time * 0.007) + 1) / 2;
+                espLedMaterial.color.setHSL(0.55, 1.0, 0.35 + pulse * 0.45);
+            }
+
+            // Spin WFX 12V Cooling Fan & Animate PWM Signal Pulse
+            if (isFanSimulating) {
+                if (fanBladesGroup) {
+                    fanBladesGroup.rotation.z -= 0.32;
+                }
+                pwmSignalPulses.forEach(p => {
+                    p.t = (p.t + 0.015) % 1;
+                    const pos = p.curve.getPointAt(p.t);
+                    p.mesh.position.copy(pos);
+                    p.mesh.visible = wiringGroup && wiringGroup.visible;
+                });
+            } else {
+                pwmSignalPulses.forEach(p => { p.mesh.visible = false; });
+            }
+
+            // Aliran arus listrik: otomatis menyala saat barcode terdeteksi di Mode AR
+            if (isARActive && arSource && arContext && arSource.ready) {
+                if (arSource.domElement.readyState >= 2) arContext.update(arSource.domElement);
+                const rawFound = !!(markerRoot && markerRoot.visible);
+                if (rawFound && arVisualRoot) {
+                    markerRoot.matrix.decompose(arPosePosition, arPoseRotation, arPoseScale);
+                    if (!arVisualRoot.visible) {
+                        arVisualRoot.position.copy(arPosePosition);
+                        arVisualRoot.quaternion.copy(arPoseRotation);
+                        arVisualRoot.scale.copy(arPoseScale);
+                    } else {
+                        arVisualRoot.position.lerp(arPosePosition, 0.28);
+                        arVisualRoot.quaternion.slerp(arPoseRotation, 0.28);
+                        arVisualRoot.scale.lerp(arPoseScale, 0.28);
+                    }
+                    arLastSeen = time;
+                }
+                // A brief hold bridges isolated missed frames; no persistent fake tracking.
+                const found = !!arVisualRoot && (rawFound || time - arLastSeen < 150);
+                if (arVisualRoot) arVisualRoot.visible = found;
+                if (found !== arMarkerVisible) { arMarkerVisible = found; setARStatus(found); }
+            }
+            const flowOn = isCurrentOn || (isARActive && arMarkerVisible);
+            if (flowGroup) {
+                flowGroup.visible = flowOn;
+                if (flowOn) {
+                    const sec = time * 0.001;
+                    flowItems.forEach(fw => {
+                        fw.parts.forEach((p, idx) => {
+                            let t = (p.off + fw.dir * sec * FLOW_SPEED / fw.len) % 1;
+                            if (t < 0) t += 1;
+                            p.obj.position.copy(fw.curve.getPointAt(t));
+                            const k = 0.85 + 0.25 * Math.sin(sec * 9 + idx * 1.7);
+                            p.obj.scale.setScalar(k);
+                        });
+                    });
+                }
+            }
+
+            if (!arStarting) renderer.render(scene, isARActive && arCamera ? arCamera : camera);
+        }
+    </script>
+</body>
+</html>
